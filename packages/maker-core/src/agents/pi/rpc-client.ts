@@ -173,7 +173,7 @@ export class PiRpcProcess {
       refreshTimeoutOnEvent?: (event: PiRpcEvent) => boolean;
     } = {},
   ): Promise<PiRpcResponse> {
-    if (this.isClosed) throw this.exitError ?? this.createExitError('pi RPC transport is closed');
+    if (this.isClosed) throw this.exitError ?? this.createExitError('pi rpc transport is closed');
     const id = `c${this.nextRequestId++}`;
     const payload = JSON.stringify({ ...command, id });
 
@@ -376,10 +376,19 @@ export class PiRpcProcess {
 
   private describeUnsettledExit(): string | undefined {
     if (!this.eventFrameCounts.has('agent_start')) return undefined;
-    const reply = this.assistantReplyAfterToolResultOpen
-      ? 'A tool result was received. The following assistant reply was interrupted. '
-      : '';
-    return `${reply}Exit cause unknown. Pi stderr: ${this.recentStderrKinds.join(', ') || 'none observed'}`;
+    const unsettledToolCalls = Math.max(
+      0,
+      (this.eventFrameCounts.get('tool_execution_start') ?? 0)
+        - (this.eventFrameCounts.get('tool_execution_end') ?? 0),
+    );
+    let opening = '';
+    if (unsettledToolCalls > 0) {
+      const calls = unsettledToolCalls === 1 ? 'tool call started' : 'tool calls started';
+      opening = `Interrupted during tool execution: ${unsettledToolCalls} ${calls} but never returned. `;
+    } else if (this.assistantReplyAfterToolResultOpen) {
+      opening = 'A tool result was received. The following assistant reply was interrupted. ';
+    }
+    return `${opening}Exit cause unknown. Pi stderr: ${this.recentStderrKinds.join(', ') || 'none observed'}`;
   }
 
   private flushUnsettledFrameDiagnostics(): void {
