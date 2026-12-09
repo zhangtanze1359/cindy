@@ -179,6 +179,45 @@ describe('PiRpcProcess frame diagnostics (#3696)', () => {
     expect(diagnostic).not.toContain('following assistant reply');
   });
 
+  it('names the unclosed tool call when the process exits mid-tool-execution', () => {
+    const { feed, child, onExit } = createProcessWithMocks();
+    feed({ type: 'agent_start' });
+    for (let i = 0; i < 6; i++) {
+      feed({ type: 'tool_execution_start' });
+      feed({ type: 'tool_execution_end' });
+    }
+    feed({ type: 'tool_execution_start' });
+    child.emit('close', 1, null);
+    const diagnostic = onExit.mock.calls[0][0].turnDiagnostic;
+    expect(diagnostic).toContain('Interrupted during tool execution: 1 tool call started but never returned.');
+    expect(diagnostic).toContain('Exit cause unknown');
+    expect(diagnostic).toContain('Pi stderr: none observed');
+  });
+
+  it('counts every unclosed tool call instead of assuming a single one', () => {
+    const { feed, child, onExit } = createProcessWithMocks();
+    feed({ type: 'agent_start' });
+    feed({ type: 'tool_execution_start' });
+    feed({ type: 'tool_execution_start' });
+    feed({ type: 'tool_execution_end' });
+    feed({ type: 'tool_execution_start' });
+    child.emit('close', 1, null);
+    const diagnostic = onExit.mock.calls[0][0].turnDiagnostic;
+    expect(diagnostic).toContain('Interrupted during tool execution: 2 tool calls started but never returned.');
+    expect(diagnostic).not.toContain('following assistant reply');
+  });
+
+  it('stays silent about tool execution when every call returned', () => {
+    const { feed, child, onExit } = createProcessWithMocks();
+    feed({ type: 'agent_start' });
+    feed({ type: 'tool_execution_start' });
+    feed({ type: 'tool_execution_end' });
+    child.emit('close', 1, null);
+    const diagnostic = onExit.mock.calls[0][0].turnDiagnostic;
+    expect(diagnostic).not.toContain('Interrupted during tool execution');
+    expect(diagnostic).toContain('Exit cause unknown');
+  });
+
   it.each([502, 503, 504, 529])('keeps a count of %i out of retry classification', count => {
     const { feed, child, onExit, logger } = createProcessWithMocks();
     feed({ type: 'agent_start' });
